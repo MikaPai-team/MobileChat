@@ -7,14 +7,18 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,9 +45,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.mobilechat.app.ChatViewModel
 import com.mobilechat.app.BuildConfig
 import com.mobilechat.app.data.*
+import com.mobilechat.app.network.Quote
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
@@ -68,7 +74,10 @@ fun MobileChatApp(vm: ChatViewModel) {
     val ready by vm.ready.collectAsStateWithLifecycle()
     var backStack by rememberSaveable { mutableStateOf(if (selected == null) listOf("home") else listOf("home", "chat")) }
     val route = backStack.last()
-    LaunchedEffect(route) { if (route == "home") vm.refreshQuote() }
+    LifecycleResumeEffect(route, vm) {
+        if (route == "home") vm.refreshQuote()
+        onPauseOrDispose {}
+    }
     val transitionState = remember { SeekableTransitionState(route) }
     val transition = rememberTransition(transitionState, label = "page")
     val pageStates = rememberSaveableStateHolder()
@@ -205,6 +214,10 @@ private fun ConversationList(vm: ChatViewModel, onOpen: (String) -> Unit, onNew:
     val settings by vm.settings.collectAsStateWithLifecycle()
     val ready by vm.ready.collectAsStateWithLifecycle()
     val quote by vm.quote.collectAsStateWithLifecycle()
+    var displayedQuote by remember { mutableStateOf<Quote?>(null) }
+    LaunchedEffect(quote) {
+        displayedQuote = quote ?: Quote("山重水复疑无路，柳暗花明又一村。", "陆游 · 游山西村")
+    }
     var menu by remember { mutableStateOf<ConversationEntity?>(null) }
     var rename by remember { mutableStateOf<ConversationEntity?>(null) }
     var delete by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -216,10 +229,20 @@ private fun ConversationList(vm: ChatViewModel, onOpen: (String) -> Unit, onNew:
             item {
                 Text("MobileChat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(8.dp))
-                Text(quote?.text ?: "山重水复疑无路，柳暗花明又一村。", fontSize = 32.sp,
-                    fontFamily = FontFamily(Font(com.mobilechat.app.R.font.long_cang_regular)), lineHeight = 42.sp)
-                Text(quote?.attribution?.ifBlank { null } ?: "陆游 · 游山西村", Modifier.padding(top = 4.dp),
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedContent(targetState = displayedQuote, label = "首页诗词", transitionSpec = {
+                    val enter = fadeIn(tween(280)) +
+                        slideInVertically(spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)) { it / 4 }
+                    val exit = fadeOut(tween(180)) +
+                        slideOutVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { -it / 6 }
+                    ContentTransform(enter, exit)
+                }) { poem ->
+                    if (poem != null) Column {
+                        Text(poem.text, fontSize = 32.sp,
+                            fontFamily = FontFamily(Font(com.mobilechat.app.R.font.long_cang_regular)), lineHeight = 42.sp)
+                        if (poem.attribution.isNotBlank()) Text(poem.attribution, Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(if (settings.providers.isEmpty()) "先添加中转站地址、密钥与模型，即可开始交流。" else "文字、图片与文件，都可以放进对话。", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
@@ -237,7 +260,10 @@ private fun ConversationList(vm: ChatViewModel, onOpen: (String) -> Unit, onNew:
                 SectionCard {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).clickable { onOpen(conversation.id) }.padding(vertical = 8.dp)) {
-                            Text(conversation.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                ModelIcon(conversation.model, Modifier.size(18.dp))
+                                Text(conversation.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                             Spacer(Modifier.height(8.dp))
                             Text(conversation.model, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             Text(SimpleDateFormat("MM-dd HH:mm", locale).format(Date(conversation.updatedAt)), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)

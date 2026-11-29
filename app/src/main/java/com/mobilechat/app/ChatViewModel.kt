@@ -167,7 +167,15 @@ class ChatViewModel(application: Application, private val saved: SavedStateHandl
     }
     fun refreshQuote() {
         if (quoteJob?.isActive == true) return
-        quoteJob = viewModelScope.launch { quote.value = runCatching { hitokotoClient.random() }.getOrNull() }
+        quoteJob = viewModelScope.launch {
+            try {
+                quote.value = hitokotoClient.random()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the poem already on screen when the service is unavailable.
+            }
+        }
     }
     fun saveProvider(provider: Provider, plaintextKey: String, done: () -> Unit) = launchAction {
         provider.validate()
@@ -185,7 +193,7 @@ class ChatViewModel(application: Application, private val saved: SavedStateHandl
         val started = System.nanoTime()
         try {
             provider.validate()
-            val response = client.generate(provider.copy(maxOutputTokens = 64, instructions = "仅回复 OK"), plaintextKey.trim(), listOf(InputMessage("user", "请仅回复 OK")))
+            val response = client.generate(provider, plaintextKey.trim(), listOf(InputMessage("user", "请仅回复 OK")))
                 .filterIsInstance<ResponseUpdate.Completed>().first()
             "连接成功 · ${(System.nanoTime() - started) / 1_000_000} ms\n${response.text.take(120)}"
         } catch (e: CancellationException) { throw e }

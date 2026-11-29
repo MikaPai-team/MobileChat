@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('both', 'r8', 'noR8')][string]$Variant = 'both',
+    [ValidateSet('both', 'r8', 'noR8')][string]$Variant = 'r8',
     [switch]$Offline,
     [uri]$Proxy
 )

@@ -73,7 +73,7 @@ fun ProviderEditor(vm: ChatViewModel, provider: Provider, onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Codex 兼容", fontWeight = FontWeight.SemiBold)
-                        Text("适用于只允许 Codex 客户端的中转站", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("匹配站点支持的请求格式，客户端权限由站点决定", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     MiuixSwitch(checked = codexCompatibility, onCheckedChange = { codexCompatibility = it; result = "" })
                 }

@@ -12,6 +12,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -23,12 +25,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,24 +41,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.mobilechat.app.ChatViewModel
 import com.mobilechat.app.data.*
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults as MiuixTextFieldDefaults
-import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
@@ -81,11 +93,17 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     var choosingModel by remember { mutableStateOf(false) }
     var choosingEffort by remember { mutableStateOf(false) }
     var showingHelp by remember { mutableStateOf(false) }
-    var attachMenu by remember { mutableStateOf(false) }
+    var attachMenu by remember(conversation.id) { mutableStateOf(false) }
+    var menuAction by remember(conversation.id) { mutableStateOf<(() -> Unit)?>(null) }
     var editingMessage by remember(conversation.id) { mutableStateOf<MessageEntity?>(null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { vm.importAttachments(it, true) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.importAttachments(it, false) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { vm.finishPhoto(it) }
+    fun chooseMenuAction(action: () -> Unit) {
+        if (!attachMenu) return
+        menuAction = action
+        attachMenu = false
+    }
     LaunchedEffect(commandPicker) {
         when (commandPicker) {
             "model" -> choosingModel = true
@@ -110,13 +128,6 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     Box(Modifier.fillMaxSize().statusBarsPadding().imePadding().clipToBounds()) {
         Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
             .background(MaterialTheme.colorScheme.background)) {
-            if (messages.isEmpty()) {
-                Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.ChatBubbleOutline, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(20.dp)); Text("从一个问题开始", style = MaterialTheme.typography.headlineSmall)
-                    Spacer(Modifier.height(12.dp)); Text("也可以拍照或附上任意文件。\n输入 / 查看可用命令。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
             LazyColumn(Modifier.fillMaxSize().testTag("chat-messages"), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = with(density) { topHeight.toDp() } + 12.dp,
                     bottom = with(density) { bottomHeight.toDp() } + 12.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -164,17 +175,32 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topHeight = it.height }.padding(12.dp)
-            .chrome(backdrop, settings.glass).padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回会话列表") }
-            TextButton(onClick = { choosingModel = true }, enabled = !busy, modifier = Modifier.weight(1f)) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(provider?.name ?: "选择站点", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text("${conversation.model} · ${conversation.reasoningEffort ?: provider?.reasoningEffort ?: "默认强度"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
-                }
-                Icon(Icons.Default.ExpandMore, "切换站点和模型")
+        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topHeight = it.height }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onBack, modifier = Modifier.size(48.dp).chrome(backdrop, settings.glass, CircleShape)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回会话列表")
             }
-            IconButton(onSettings) { Icon(Icons.Default.Settings, "设置") }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { choosingModel = true }, enabled = !busy,
+                    modifier = Modifier.widthIn(max = 360.dp).chrome(backdrop, settings.glass, CircleShape),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    ModelIcon(conversation.model, Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f, fill = false)) {
+                        Text(conversation.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val effort = conversation.reasoningEffort ?: provider?.reasoningEffort
+                        Text(listOfNotNull(conversation.model, effort).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.ExpandMore, "切换站点和模型", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            IconButton(onSettings, modifier = Modifier.size(48.dp).chrome(backdrop, settings.glass, CircleShape)) {
+                Icon(Icons.Default.Settings, "设置")
+            }
         }
         AnimatedVisibility(
             visible = !nearLatest && messages.isNotEmpty(),
@@ -189,49 +215,80 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 scope.launch { list.animateScrollToItem(0); following = true }
             }) { Text("回到最新消息") }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("chat-composer").onSizeChanged { bottomHeight = it.height }.navigationBarsPadding().padding(12.dp)) {
-            Column(Modifier.fillMaxWidth().chrome(backdrop, settings.glass).padding(8.dp)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Language, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text("联网搜索", style = MaterialTheme.typography.labelLarge)
-                        Text(if (conversation.webSearch) "AI 可按需搜索，需当前站点支持" else "已关闭",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    MiuixSwitch(checked = conversation.webSearch, onCheckedChange = { vm.changeWebSearch(it) }, enabled = !busy)
-                }
-                if (draft.text.trimStart().startsWith("/")) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
-                        listOf("/model", "/effort", "/help").forEach { command ->
-                            AssistChip(onClick = { vm.editText(command) }, enabled = !busy, label = { Text(command) })
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("chat-composer")
+            .onSizeChanged { bottomHeight = it.height }.navigationBarsPadding().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (draft.text.trimStart().startsWith("/") || draft.attachments.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().chrome(backdrop, settings.glass).padding(horizontal = 8.dp)) {
+                    if (draft.text.trimStart().startsWith("/")) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+                            listOf("/model", "/effort", "/help").forEach { command ->
+                                AssistChip(onClick = { vm.editText(command) }, enabled = !busy, label = { Text(command) })
+                            }
                         }
                     }
-                    Text("命令只切换当前会话参数，附件会保留。", Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (draft.attachments.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(4.dp)) {
-                    items(draft.attachments, key = { it.id }) { attachment ->
-                        Row(Modifier.widthIn(max = 220.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            IconButton(onClick = { vm.removeAttachment(attachment.id) }, enabled = !busy && !importing) { Icon(Icons.Default.Close, "移除 ${attachment.name}", Modifier.size(16.dp)) }
+                    if (draft.attachments.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(4.dp)) {
+                        items(draft.attachments, key = { it.id }) { attachment ->
+                            Row(Modifier.widthIn(max = 220.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                IconButton(onClick = { vm.removeAttachment(attachment.id) }, enabled = !busy && !importing) { Icon(Icons.Default.Close, "移除 ${attachment.name}", Modifier.size(16.dp)) }
+                            }
                         }
                     }
                 }
-                MiuixTextField(value = draft.text, onValueChange = vm::editText, label = "说点什么，或输入 /…", maxLines = 5, modifier = Modifier.fillMaxWidth(),
-                    colors = if (backdrop != null) MiuixTextFieldDefaults.textFieldColors(backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.18f))
-                    else MiuixTextFieldDefaults.textFieldColors())
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        IconButton(onClick = { attachMenu = true }, enabled = !busy && !importing) { Icon(Icons.Default.Add, "添加附件") }
-                        DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
-                            DropdownMenuItem(text = { Text("选择图片") }, onClick = { attachMenu = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                            DropdownMenuItem(text = { Text("拍摄照片") }, onClick = { attachMenu = false; vm.takePhoto { camera.launch(it) } })
-                            DropdownMenuItem(text = { Text("选择任意文件") }, onClick = { attachMenu = false; documents.launch(arrayOf("*/*")) })
-                        }
+            }
+            val status = when {
+                importing -> "正在准备附件…"
+                busy && generation?.conversationId != id -> "正在处理…"
+                else -> null
+            }
+            status?.let { Text(it, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(Modifier.fillMaxWidth().chrome(backdrop, settings.glass, RoundedCornerShape(30.dp))
+                .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    IconButton(onClick = { attachMenu = true }, enabled = !busy && !importing && menuAction == null) {
+                        Icon(Icons.Default.Add, "附件与工具")
                     }
-                    Text(if (importing) "正在准备附件…" else if (busy && generation?.conversationId != id) "正在处理…" else "拍照、任意文件", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (busy) FilledTonalButton(onClick = vm::stop) { Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("停止") }
-                    else FilledIconButton(onClick = vm::send, enabled = !importing && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())) { Icon(Icons.AutoMirrored.Filled.Send, "发送") }
+                    ComposerMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }, onClosed = {
+                        val action = menuAction
+                        menuAction = null
+                        action?.invoke()
+                    }) {
+                        ComposerMenuItem(Icons.Default.PhotoCamera, "相机") { chooseMenuAction { vm.takePhoto { camera.launch(it) } } }
+                        ComposerMenuItem(Icons.Default.Photo, "相片") { chooseMenuAction {
+                            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        } }
+                        ComposerMenuItem(Icons.Default.AttachFile, "文件") { chooseMenuAction { documents.launch(arrayOf("*/*")) } }
+                        ComposerMenuItem(Icons.Default.Language, "联网搜索", checked = conversation.webSearch) {
+                            chooseMenuAction { vm.changeWebSearch(!conversation.webSearch) }
+                        }
+                        ComposerMenuItem(Icons.Default.Speed, "推理强度") { chooseMenuAction { choosingEffort = true } }
+                    }
+                }
+                val style = MaterialTheme.typography.bodyLarge
+                BasicTextField(value = draft.text, onValueChange = vm::editText, maxLines = 5,
+                    textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "消息" },
+                    decorationBox = { input ->
+                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+                            if (draft.text.isEmpty()) Text("输入消息…", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            input()
+                        }
+                    })
+                if (conversation.webSearch) {
+                    IconButton(onClick = { vm.changeWebSearch(false) }, enabled = !busy) {
+                        Icon(Icons.Default.Language, "关闭联网搜索", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (busy) {
+                    FilledIconButton(onClick = vm::stop, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Stop, "停止") }
+                } else {
+                    FilledIconButton(onClick = vm::send, modifier = Modifier.size(48.dp),
+                        enabled = !importing && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())) {
+                        Icon(Icons.Default.ArrowUpward, "发送")
+                    }
                 }
             }
         }
@@ -278,6 +335,56 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     if (showingHelp) AlertDialog(onDismissRequest = { showingHelp = false }, title = { Text("会话命令") }, text = {
         Text("/model　打开模型选择\n/model 模型名称　直接切换模型\n/effort　选择推理强度\n/effort high　直接设置强度\n/effort default　跟随站点默认值\n/help　查看帮助\n\n推理强度：${reasoningEfforts.joinToString("、")}。命令不会发送到模型，附件会保留。")
     }, confirmButton = { TextButton(onClick = { showingHelp = false }) { Text("知道了") } })
+}
+
+@Composable
+private fun ComposerMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    onClosed: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val visibility = remember { MutableTransitionState(false) }
+    visibility.targetState = expanded
+    val closed = visibility.isIdle && !visibility.currentState
+    val onAnimationEnd by rememberUpdatedState(onClosed)
+    LaunchedEffect(closed) { if (closed) onAnimationEnd() }
+    if (closed) return
+
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    val position = remember(gap) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                val start = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left else anchorBounds.right - popupContentSize.width
+                return IntOffset(
+                    start.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                    (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(gap),
+                )
+            }
+        }
+    }
+    Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
+        AnimatedVisibility(visibleState = visibility,
+            enter = fadeIn(tween(durationMillis = 160, easing = LinearEasing)),
+            exit = fadeOut(tween(durationMillis = 160, easing = LinearEasing))) {
+            Surface(modifier = Modifier.width(228.dp), shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerMenuItem(icon: ImageVector, label: String, checked: Boolean = false, onClick: () -> Unit) {
+    DropdownMenuItem(onClick = onClick, modifier = Modifier.heightIn(min = 54.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        leadingIcon = {
+            Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape),
+                contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(21.dp)) }
+        },
+        text = { Text(label, fontWeight = FontWeight.Medium) },
+        trailingIcon = if (checked) { { Icon(Icons.Default.Check, "已开启", Modifier.size(18.dp)) } } else null)
 }
 
 @Composable

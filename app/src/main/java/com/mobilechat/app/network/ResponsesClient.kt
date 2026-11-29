@@ -69,11 +69,20 @@ class ResponsesClient(private val http: OkHttpClient = OkHttpClient.Builder()
                 val decoder = ResponseDecoder()
                 suspend fun decodeFrame(frame: String, eventName: String) {
                     val obj = parseObject(frame)
-                    if ((obj["type"]?.jsonPrimitive?.contentOrNull ?: eventName) in setOf("response.incomplete", "response.failed")) {
+                    val type = (obj["type"] as? JsonPrimitive)?.contentOrNull ?: eventName
+                    if (type in setOf("response.incomplete", "response.failed")) {
                         (obj["response"] as? JsonObject)?.let {
                             decoder.finalReasoning(it).takeIf(String::isNotEmpty)?.let { reasoning -> emit(ResponseUpdate.Reasoning(reasoning)) }
                             decoder.finalText(it).takeIf(String::isNotEmpty)?.let { text -> emit(ResponseUpdate.Text(text)) }
                         }
+                    }
+                    when {
+                        type == "response.failed" -> {
+                            val failed = (obj["response"] as? JsonObject) ?: obj
+                            throw ApiException(failed.describeResponseError(provider.codexCompatibility) ?: "生成失败")
+                        }
+                        type == "error" || (type.isEmpty() && obj.hasError()) ->
+                            throw ApiException(obj.describeResponseError(provider.codexCompatibility) ?: "接口返回流式错误")
                     }
                     decoder.accept(obj, eventName)?.let { emit(it) }
                 }
@@ -112,6 +121,9 @@ class ResponsesClient(private val http: OkHttpClient = OkHttpClient.Builder()
                     val result = parseObject(buffer.readUtf8())
                     decoder.finalReasoning(result).takeIf(String::isNotEmpty)?.let { emit(ResponseUpdate.Reasoning(it)) }
                     decoder.finalText(result).takeIf(String::isNotEmpty)?.let { emit(ResponseUpdate.Text(it)) }
+                    if (result.hasError() || (result["type"] as? JsonPrimitive)?.contentOrNull == "error") {
+                        throw ApiException(result.describeResponseError(provider.codexCompatibility) ?: "生成失败")
+                    }
                     emit(decoder.finish(result))
                 }
             }
@@ -128,19 +140,37 @@ internal fun parseObject(value: String): JsonObject = try {
 } catch (_: Exception) { throw ApiException("接口返回了无效 JSON，请检查是否支持 Responses API") }
 
 internal fun String.redact(key: String): String = if (key.isEmpty()) this else replace(key, "[已隐藏]")
+
+private val clientRestriction = Regex("""\b(?:unauthorized|unsupported)[ _-]+client\b""", RegexOption.IGNORE_CASE)
+
+private fun JsonObject.hasError() = this["error"]?.let { it != JsonNull } == true
+
+private fun JsonObject.errorDetail(): String? {
+    val error = this["error"]
+    return ((error as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
+        ?: (error as? JsonPrimitive)?.contentOrNull
+        ?: (this["message"] as? JsonPrimitive)?.contentOrNull
+}
+
+private fun clientRestrictionHint(root: JsonObject?, detail: String?, codexCompatibility: Boolean): String? {
+    val error = root?.get("error") as? JsonObject
+    if (listOfNotNull(detail, (error?.get("code") as? JsonPrimitive)?.contentOrNull,
+            (root?.get("code") as? JsonPrimitive)?.contentOrNull).none(clientRestriction::containsMatchIn)) return null
+    return if (codexCompatibility) "站点仍拒绝 Codex 兼容请求，请联系站点确认客户端权限"
+    else "站点限制客户端访问，请联系站点确认客户端权限"
+}
+
+private fun JsonObject.describeResponseError(codexCompatibility: Boolean): String? {
+    val detail = errorDetail()
+    val hint = clientRestrictionHint(this, detail, codexCompatibility) ?: return detail
+    return listOfNotNull(hint, detail?.takeIf(String::isNotBlank)).joinToString("\n")
+}
+
 internal fun describeError(status: Int, body: String, key: String, codexCompatibility: Boolean = false): String {
     val root = runCatching { parseObject(body) }.getOrNull()
-    val error = root?.get("error")
-    val detail = (error as? JsonObject)?.get("message")?.let { (it as? JsonPrimitive)?.contentOrNull }
-        ?: (error as? JsonPrimitive)?.contentOrNull
-        ?: (root?.get("message") as? JsonPrimitive)?.contentOrNull
-        ?: body.takeIf { root == null && it.isNotBlank() }
-    val clientRejected = status in setOf(401, 403) &&
-        (body.contains("unauthorized client", ignoreCase = true) || body.contains("unsupported client", ignoreCase = true))
-    val prefix = if (clientRejected) {
-        if (codexCompatibility) "站点仍拒绝 Codex 兼容请求，请确认站点的客户端权限"
-        else "站点限制客户端类型，请在站点配置中开启「Codex 兼容」"
-    } else when (status) {
+    val detail = root?.errorDetail() ?: body.takeIf { root == null && it.isNotBlank() }
+    val restriction = if (status in setOf(400, 401, 403, 422)) clientRestrictionHint(root, detail, codexCompatibility) else null
+    val prefix = restriction?.let { "$it（HTTP $status）" } ?: when (status) {
         401, 403 -> "认证失败，请检查 API Key 和站点权限"
         404 -> "接口或模型不存在，请检查完整地址及模型名称"
         413 -> "附件或请求过大，请减少附件或新建会话"

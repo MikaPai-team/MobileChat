@@ -14,7 +14,7 @@ Android 手机端 AI 聊天工具，采用 Kotlin / Jetpack Compose / Miuix 0.9.
 8. 站点默认开启「思考进展」，请求服务返回思考摘要。实际返回的思考摘要或进展在回答上方以灰色小字展示，可以展开或收起，并随会话保存。服务未返回时只显示等待状态；不解密或展示加密的推理内容。若站点或模型不支持摘要请求，可在站点配置中关闭此选项。
 9. 新回答采用渐显与轻微弹簧入场，新收到的文字由浅入深并轻微回弹；历史回答不重复播放，系统关闭动画时遵循系统设置。
 
-站点提示 `unauthorized client detected` 时，在该站点的「连接信息」中开启「Codex 兼容」，再保存配置。该选项按站点保存，已有站点默认关闭；连接检查与聊天使用同一套兼容请求。
+「Codex 兼容」按站点配置，连接检查与聊天使用同一套请求参数。若站点报告 `unauthorized client` 或 `unsupported_client`，客户端会显示权限提示，并保留已收到的回复内容。
 
 兼容模式参照公开的 Codex CLI `rust-v0.98.0` HTTP 请求，发送 `codex_cli_rs` 的 User-Agent / originator、会话 `session_id` 及对应 Responses 字段。完整接口地址与 Bearer Key 仍使用填写的值；不发送 `max_output_tokens`，保留模型、历史、系统提示词与推理强度。客户端权限仍由中转站决定，当前尚未验证截图中的真实站点。
 
@@ -70,20 +70,19 @@ MockWebServer 测试覆盖协议、地址与模型、上下文、附件编码、
 
 ## APK 打包
 
-用户要求后续默认提供开启 / 关闭 R8 的两个版本。运行：
+默认打包和上传 R8 开启版。运行：
 
 ```powershell
 .\scripts\package.ps1 -Offline
 ```
 
-默认 `-Variant both` 同时生成 `release`（R8 开启）和 `releaseNoR8`（R8 关闭），复制到 `dist/` 并核对签名、SHA-256 和非调试标记。需要下载依赖时去掉 `-Offline`，可加 `-Proxy http://127.0.0.1:7890`。
+默认 `-Variant r8` 构建 `release`，复制到 `dist/` 并核对签名、SHA-256 和非调试标记。需要下载依赖时去掉 `-Offline`，可加 `-Proxy http://127.0.0.1:7890`。
 
-- R8 开启：`MobileChat-0.1.8-r8-on.apk`，启用优化、代码缩减 / 混淆及资源缩减。
-- R8 关闭：`MobileChat-0.1.8-r8-off.apk`，不启用代码及资源缩减。
-- 两个版本均为非调试构建，使用相同包名、版本和已有 Android Debug 证书，可覆盖安装及互换；聊天数据和配置无需卸载清除。
+- APK 文件名为 `MobileChat-<版本>-r8-on.apk`，启用优化、代码缩减 / 混淆及资源缩减。
+- 构建产物使用已有 Android Debug 证书签名，可保留数据覆盖安装。
 - APK 旁边生成 `.sha256` 文件，`dist/package-report.json` 记录版本、R8 状态、签名证书和文件校验值。
 - 设置页显示版本及 R8 状态，便于确认当前安装的是哪一个。
 
-仅生成一类可使用 `-Variant r8` 或 `-Variant noR8`。旧版 `dist/MobileChat-0.1.0-debug.apk` 作为历史产物保留，不能代替新的非调试 R8 关闭版进行对比。
+对比时使用 `-Variant noR8` 构建非调试的 `releaseNoR8`，或使用 `-Variant both` 同时生成两版。
 
 目前尚未连接 Android 设备或实测真实中转站，打包成功不代表已验证实际帧率或优化后的运行行为。

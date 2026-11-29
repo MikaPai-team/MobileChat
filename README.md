@@ -4,7 +4,7 @@
 
 **原生、简洁、可自定义站点的 Android AI 对话客户端**
 
-<img src="https://img.shields.io/badge/Version-0.1.9%20%2810%29-007AFF?style=flat-square" alt="Version 0.1.9 (10)" />
+<img src="https://img.shields.io/badge/Version-0.1.10%20%2811%29-007AFF?style=flat-square" alt="Version 0.1.10 (11)" />
 <img src="https://img.shields.io/badge/Android-8.0%2B-34C759?style=flat-square" alt="Android 8.0+" />
 <img src="https://img.shields.io/badge/UI-Jetpack%20Compose%20%2F%20Miuix-8B5CF6?style=flat-square" alt="Jetpack Compose / Miuix" />
 
@@ -22,7 +22,7 @@
 | 流式对话 | 逐步显示回复，支持停止生成、重新生成、复制回答与本地会话历史 |
 | 会话标题与编辑 | 首轮问答后使用当前会话站点和模型，根据用户首条消息生成中文标题；会话按日期分组，空会话自动清理 |
 | 联网搜索 | 每个会话可单独开启 Responses API 网络搜索，回答附带来源链接 |
-| 首页金句 | 进入主页时从一言获取随机诗词和出处，以龙藏体显示 |
+| 首页金句 | 进入主页或回到前台时从一言获取随机诗词和出处，以龙藏体和弹簧渐变动画显示 |
 | 图片与文件 | 从输入栏选择图片、调用系统相机拍照，或导入任意格式的文件 |
 | Markdown | 标题、列表、引用、链接与表格；代码卡片带语言标识、语法高亮和复制按钮 |
 | 数学与化学公式 | 原生 LaTeX 渲染，支持行内与独立公式、上下标、电荷与箭头 |
@@ -46,7 +46,7 @@
 
 </div>
 
-以上为提供的三张应用截图，设置页展示的是 0.1.5。当前源码版本为 0.1.9，最新已发布版本为 0.1.7，界面会随版本、主题和设备尺寸有所不同。
+以上为早期版本截图，设置页展示的是 0.1.5。当前源码版本为 0.1.10。
 
 玻璃效果默认关闭，开启后仅用于聊天顶部栏与输入栏；Android 13+ 且硬件加速时使用背景模糊，其他设备使用实色背景。
 
@@ -56,16 +56,11 @@
 
 - 系统要求：Android 8.0+（API 26）。
 - 安装 APK 时需允许对应来源安装应用。
-- 最新已发布版本：**0.1.7**，versionCode **8**，包名 `com.mobilechat.app`；当前源码为 **0.1.9** / versionCode **10**。
+- 当前版本 **0.1.10**，versionCode **11**，包名 `com.mobilechat.app`。
 
-每次默认提供两种非调试构建：
+默认发布启用 R8 代码优化、缩减及资源缩减的非调试 APK。当前沿用原 Android Debug 签名证书，支持保留数据覆盖安装。
 
-| 安装包 | R8 与资源缩减 | 用途 |
-| --- | --- | --- |
-| [MobileChat-0.1.7-r8-on.apk](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.7/MobileChat-0.1.7-r8-on.apk) | 开启代码优化、缩减 / 混淆与资源缩减 | 日常使用，安装包更小 |
-| [MobileChat-0.1.7-r8-off.apk](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.7/MobileChat-0.1.7-r8-off.apk) | 关闭代码与资源缩减 | 对比运行表现与排查优化兼容问题 |
-
-两版共用包名、版本和现有签名证书，可覆盖安装及互换，不需要卸载清除聊天数据。当前沿用已有 Android Debug 证书以保持升级兼容，**两个 APK 本身均为非调试构建**。Release 同时附带各 APK 的 SHA-256 校验文件。
+[下载 APK](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.10/MobileChat-0.1.10-r8-on.apk) · [SHA-256 校验文件](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.10/MobileChat-0.1.10-r8-on.apk.sha256)
 
 ## 开始使用
 
@@ -87,14 +82,15 @@
 
 推理强度支持 `none`、`minimal`、`low`、`medium`、`high`、`xhigh`。命令不会进入聊天历史或发送到服务端，并保留待发送附件。
 
-在输入框上方开启「联网搜索」后，Responses API 请求会提供 `web_search` 工具，模型可按需搜索并在回答末尾列出来源。该功能按会话保存，默认关闭，需所选站点支持 Responses API 网络搜索。
+通过输入框旁的「+」菜单开启「联网搜索」后，Responses API 请求会提供 `web_search` 工具，模型可按需搜索并在回答末尾列出来源。该功能按会话保存，默认关闭，需所选站点支持 Responses API 网络搜索。
 
-若站点提示 `unauthorized client detected`，可在该站点「连接信息」中开启「Codex 兼容」。该模式参照公开 Codex CLI 的 HTTP 请求形态，使用填写的接口地址与 Bearer Key；兼容模式不发送最大输出 token 上限，站点是否允许该客户端仍由服务端决定。
+「Codex 兼容」适用于支持该请求格式的站点。连接测试使用表单中的接口、模型和请求参数。若站点报告 `unauthorized client` 或 `unsupported_client`，请联系站点确认允许的接口与客户端权限。
 
 图片使用图片输入；小型可解码 TXT / Markdown 使用文本输入，其他文件通过内联 `input_file` 发送，无需额外 Files API。单个附件及完整请求中含历史的附件原始总大小须小于 50 MB，文件能否解析取决于站点及模型。
 
 ## 最近更新
 
+- **0.1.10**：对话页采用悬浮顶栏与胶囊输入框，加号菜单线性淡入淡出。会话标题显示自动识别的模型图标，首页诗词加入弹簧切换动画，连接测试和聊天可识别更多客户端权限错误。
 - **0.1.9**：标题只依据首条用户消息并调用当前会话站点和模型生成；加入可按会话开关的联网搜索与来源链接、按日期分组的会话列表，以及一言诗词和龙藏体首页金句。
 - **0.1.8**：修复列表内多行 LaTeX 缩进丢失导致公式和正文错位；AI 分段输出之间保留空行，思考内容支持 Markdown；加入首轮 AI 标题、空会话自动清理，以及自己发送消息的长按复制与编辑。
 - **0.1.7**：将“回到最新消息”改为独立浮层，加入渐入渐出的弹簧动画，修复显示按钮时消息列表跳动；补齐 LaTeX 宏的 R8 反射保留规则，处理 `\dfrac` 等公式显示为源码的问题。
@@ -103,7 +99,7 @@
 - **0.1.4**：修复玻璃模糊越界，调整浅深主题覆色，并让聊天内容避开状态栏。
 - **0.1.3**：新增模型与推理强度命令、思考进展、回答渐显、系统相机拍照与任意文件导入。
 
-实现记录与各版本验证范围见 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)。0.1.7 完成双版本编译及产物核对，并通过 Debug 测试构建的模拟器布局与原生公式绘制检查；最终两个非调试 APK 尚未进行安装复测，真实站点兼容性和真机性能仍需设备验证。
+各版本的实现与验证范围见 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)。
 
 ## 构建
 
@@ -112,15 +108,15 @@
 ```powershell
 git clone https://github.com/MikaPai-team/MobileChat.git
 cd MobileChat
-.\scripts\package.ps1 -Variant both
+.\scripts\package.ps1
 ```
 
-脚本默认同时生成 R8 开启 / 关闭两版 APK，复制到 `dist/`，核对签名、非调试标记及 SHA-256，并生成 `.sha256` 与 `package-report.json`。
+脚本默认生成 R8 开启版 APK，复制到 `dist/`，核对签名、非调试标记及 SHA-256，并生成 `.sha256` 与 `package-report.json`。
 
 - 依赖已缓存时可加 `-Offline`。
 - 下载依赖需要本机代理时可加 `-Proxy http://127.0.0.1:7890`。
-- 明确只需一版时使用 `-Variant r8` 或 `-Variant noR8`。
-- 后续可安装升级应递增 versionCode；同次发布两版的 versionCode 必须一致。
+- 对比时可使用 `-Variant noR8` 或 `-Variant both`。
+- 后续可安装升级应递增 versionCode。
 
 本仓库不包含私有签名密钥。直接构建会使用构建机器的 Android Debug 证书；若需覆盖安装已发布 APK，必须由发布者使用相同的现有证书签名。
 
@@ -140,6 +136,7 @@ cd MobileChat
 - [Coil](https://github.com/coil-kt/coil) — 图片加载
 - [Markwon](https://github.com/noties/Markwon) / [Prism4j](https://github.com/noties/Prism4j) / [JLatexMath](https://github.com/opencollab/jlatexmath) — Markdown、语法高亮与公式渲染
 - [OpenAI Codex](https://github.com/openai/codex) — 可选 HTTP 兼容模式的公开协议参考
+- [Lobe Icons](https://github.com/lobehub/lobe-icons) — Gemini 与 OpenAI 图标，[MIT 许可证](app/src/main/assets/lobe_icons_license.txt)
 - [BiliPai](https://github.com/jay3-yy/BiliPai) — README 结构与展示方式参考
 
 ## 隐私与数据
@@ -152,6 +149,6 @@ HTTP 接口会以明文连接，建议优先使用 HTTPS。手机上的 `127.0.0
 
 <div align="center">
 
-<sub>MobileChat 0.1.9（10） · 更新于 2026-11-22 · [MikaPai-team](https://github.com/MikaPai-team)</sub>
+<sub>MobileChat 0.1.10（11） · 更新于 2026-11-29 · [MikaPai-team](https://github.com/MikaPai-team)</sub>
 
 </div>

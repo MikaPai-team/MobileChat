@@ -175,12 +175,33 @@ class ResponsesClientTest {
         val detail = "unauthorized client detected: unit-test-secret"
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"message":${JsonPrimitive(detail)}}}"""))
         val failure = runCatching { ResponsesClient().generate(provider(), "unit-test-secret", listOf(InputMessage("user", "问题"))).toList() }.exceptionOrNull()
-        assertTrue(failure?.message.orEmpty().contains("Codex 兼容"))
+        assertTrue(failure?.message.orEmpty().contains("客户端权限"))
         assertFalse(failure?.message.orEmpty().contains("认证失败"))
         assertFalse(failure?.message.orEmpty().contains("unit-test-secret"))
         assertEquals(1, server.requestCount)
         assertTrue(describeError(401, detail, "unit-test-secret", codexCompatibility = true).startsWith("站点仍拒绝"))
         assertFalse(describeError(401, detail, "unit-test-secret", codexCompatibility = true).contains("unit-test-secret"))
+    }
+
+    @Test fun clientRestrictionCanBeReportedAsAnErrorCodeOrInsideAStream() = runBlocking {
+        val error = """{"error":{"code":"unsupported_client","message":"rejected unit-test-secret"}}"""
+        server.enqueue(MockResponse().setResponseCode(400).setBody(error))
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(error))
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(
+            event("response.output_text.delta", """{"delta":"收到部分回复"}""") +
+                event("response.failed", """{"response":$error}""")
+        ))
+        val station = provider().copy(codexCompatibility = true)
+        repeat(3) { index ->
+            val updates = mutableListOf<ResponseUpdate>()
+            val failure = runCatching {
+                ResponsesClient().generate(station, "unit-test-secret", listOf(InputMessage("user", "问题"))).collect { updates += it }
+            }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty().startsWith("站点仍拒绝 Codex 兼容请求"))
+            assertFalse(failure?.message.orEmpty().contains("unit-test-secret"))
+            assertEquals(if (index == 2) listOf(ResponseUpdate.Text("收到部分回复")) else emptyList(), updates.distinct())
+        }
+        assertEquals(3, server.requestCount)
     }
 
     @Test fun attachmentsProduceValidStreamingJsonAndPreserveContents() = runBlocking {
