@@ -488,7 +488,7 @@ private fun AnimatedMenuPanel(
             else tween(durationMillis = 105)
         }, label = "菜单项显现") { if (it == EnterExitState.Visible) 1f else 0f }
 
-        val baseRadius = if (glass) 22.dp else 28.dp
+        val baseRadius = if (glass) 16.dp else 28.dp
         val shape = RoundedCornerShape(baseRadius + 86.dp * (1f - expansion.value.coerceIn(0f, 1f)))
         val drawGlass = glass && backdrop != null
         val colors = MaterialTheme.colorScheme
