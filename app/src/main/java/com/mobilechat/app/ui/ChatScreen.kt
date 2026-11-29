@@ -6,15 +6,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -39,14 +44,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -351,11 +359,20 @@ private fun ComposerMenu(
     LaunchedEffect(closed) { if (closed) onAnimationEnd() }
     if (closed) return
 
+    val menuWidth = 228.dp
+    val startPadding = 6.dp
+    val anchorCenter = 24.dp / menuWidth
+    val origin = TransformOrigin(
+        if (LocalLayoutDirection.current == LayoutDirection.Ltr) anchorCenter else 1f - anchorCenter,
+        1f,
+    )
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val position = remember(gap) {
+    val startInset = with(LocalDensity.current) { startPadding.roundToPx() }
+    val position = remember(gap, startInset) {
         object : PopupPositionProvider {
             override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-                val start = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left else anchorBounds.right - popupContentSize.width
+                val start = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.left - startInset
+                    else anchorBounds.right - popupContentSize.width + startInset
                 return IntOffset(
                     start.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
                     (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(gap),
@@ -365,11 +382,42 @@ private fun ComposerMenu(
     }
     Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
         AnimatedVisibility(visibleState = visibility,
-            enter = fadeIn(tween(durationMillis = 160, easing = LinearEasing)),
-            exit = fadeOut(tween(durationMillis = 160, easing = LinearEasing))) {
-            Surface(modifier = Modifier.width(228.dp), shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surface, shadowElevation = 10.dp) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
+            enter = EnterTransition.None, exit = ExitTransition.None) {
+            val expansion = transition.animateFloat(transitionSpec = {
+                if (targetState == EnterExitState.Visible) spring(dampingRatio = 0.68f, stiffness = 620f)
+                else tween(durationMillis = 210, easing = FastOutSlowInEasing)
+            }, label = "菜单展开") { if (it == EnterExitState.Visible) 1f else 0f }
+            val panelAlpha = transition.animateFloat(transitionSpec = {
+                if (targetState == EnterExitState.Visible) tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+                else tween(durationMillis = 180, delayMillis = 25)
+            }, label = "菜单透明度") { if (it == EnterExitState.Visible) 1f else 0f }
+            val itemReveal = transition.animateFloat(transitionSpec = {
+                if (targetState == EnterExitState.Visible) tween(durationMillis = 155, delayMillis = 55)
+                else tween(durationMillis = 105)
+            }, label = "菜单项显现") { if (it == EnterExitState.Visible) 1f else 0f }
+
+            val cornerRadius = 28.dp + 86.dp * (1f - expansion.value.coerceIn(0f, 1f))
+            Surface(
+                // Leave room inside the popup window for the spring overshoot.
+                modifier = Modifier.padding(start = startPadding, top = 20.dp, end = 16.dp).width(menuWidth).graphicsLayer {
+                    // Draw at full layout size so the popup and its scroll position stay anchored.
+                    val progress = expansion.value.coerceAtLeast(0f)
+                    scaleX = 0.30f + 0.70f * progress
+                    scaleY = 0.13f + 0.87f * progress
+                    alpha = panelAlpha.value
+                    transformOrigin = origin
+                },
+                shape = RoundedCornerShape(cornerRadius),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 10.dp,
+            ) {
+                Column(
+                    Modifier.graphicsLayer { alpha = itemReveal.value }
+                        .blur(7.dp * (1f - itemReveal.value))
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                    content = content,
+                )
             }
         }
     }

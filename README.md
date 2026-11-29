@@ -4,7 +4,7 @@
 
 **原生、简洁、可自定义站点的 Android AI 对话客户端**
 
-<img src="https://img.shields.io/badge/Version-0.1.10%20%2811%29-007AFF?style=flat-square" alt="Version 0.1.10 (11)" />
+<img src="https://img.shields.io/badge/Version-0.1.11%20%2812%29-007AFF?style=flat-square" alt="Version 0.1.11 (12)" />
 <img src="https://img.shields.io/badge/Android-8.0%2B-34C759?style=flat-square" alt="Android 8.0+" />
 <img src="https://img.shields.io/badge/UI-Jetpack%20Compose%20%2F%20Miuix-8B5CF6?style=flat-square" alt="Jetpack Compose / Miuix" />
 
@@ -46,7 +46,7 @@
 
 </div>
 
-以上为早期版本截图，设置页展示的是 0.1.5。当前源码版本为 0.1.10。
+以上为早期版本截图，设置页展示的是 0.1.5。当前源码版本为 0.1.11。
 
 玻璃效果默认关闭，开启后仅用于聊天顶部栏与输入栏；Android 13+ 且硬件加速时使用背景模糊，其他设备使用实色背景。
 
@@ -56,11 +56,11 @@
 
 - 系统要求：Android 8.0+（API 26）。
 - 安装 APK 时需允许对应来源安装应用。
-- 当前版本 **0.1.10**，versionCode **11**，包名 `com.mobilechat.app`。
+- 当前版本 **0.1.11**，versionCode **12**，包名 `com.mobilechat.app`。
 
 默认发布启用 R8 代码优化、缩减及资源缩减的非调试 APK。当前沿用原 Android Debug 签名证书，支持保留数据覆盖安装。
 
-[下载 APK](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.10/MobileChat-0.1.10-r8-on.apk) · [SHA-256 校验文件](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.10/MobileChat-0.1.10-r8-on.apk.sha256)
+[下载 APK](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.11/MobileChat-0.1.11-r8-on.apk) · [SHA-256 校验文件](https://github.com/MikaPai-team/MobileChat/releases/download/v0.1.11/MobileChat-0.1.11-r8-on.apk.sha256)
 
 ## 开始使用
 
@@ -90,6 +90,7 @@
 
 ## 最近更新
 
+- **0.1.11**：加号菜单从按钮上方弹性展开，菜单项逐渐变清晰，关闭时向按钮收回。
 - **0.1.10**：对话页采用悬浮顶栏与胶囊输入框，加号菜单线性淡入淡出。会话标题显示自动识别的模型图标，首页诗词加入弹簧切换动画，连接测试和聊天可识别更多客户端权限错误。
 - **0.1.9**：标题只依据首条用户消息并调用当前会话站点和模型生成；加入可按会话开关的联网搜索与来源链接、按日期分组的会话列表，以及一言诗词和龙藏体首页金句。
 - **0.1.8**：修复列表内多行 LaTeX 缩进丢失导致公式和正文错位；AI 分段输出之间保留空行，思考内容支持 Markdown；加入首轮 AI 标题、空会话自动清理，以及自己发送消息的长按复制与编辑。
@@ -149,6 +150,6 @@ HTTP 接口会以明文连接，建议优先使用 HTTPS。手机上的 `127.0.0
 
 <div align="center">
 
-<sub>MobileChat 0.1.10（11） · 更新于 2026-11-29 · [MikaPai-team](https://github.com/MikaPai-team)</sub>
+<sub>MobileChat 0.1.11（12） · 更新于 2026-11-29 · [MikaPai-team](https://github.com/MikaPai-team)</sub>
 
 </div>
