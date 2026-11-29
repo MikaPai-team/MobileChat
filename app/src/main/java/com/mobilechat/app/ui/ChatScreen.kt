@@ -2,6 +2,7 @@ package com.mobilechat.app.ui
 
 import android.os.Build
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,9 +23,11 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +35,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,17 +52,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +87,7 @@ import coil3.compose.AsyncImage
 import com.mobilechat.app.ChatViewModel
 import com.mobilechat.app.data.*
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
@@ -98,7 +111,9 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     }
     val messages = allMessages.filter { it.conversationId == id }
     val provider = settings.providers.firstOrNull { it.id == conversation.providerId }
-    var choosingModel by remember { mutableStateOf(false) }
+    val modelMenu = remember(conversation.id) { MutableTransitionState(false) }
+    val modelMenuVisible = !modelMenu.isIdle || modelMenu.currentState
+    BackHandler(enabled = modelMenuVisible) { modelMenu.targetState = false }
     var choosingEffort by remember { mutableStateOf(false) }
     var showingHelp by remember { mutableStateOf(false) }
     var attachMenu by remember(conversation.id) { mutableStateOf(false) }
@@ -114,7 +129,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     }
     LaunchedEffect(commandPicker) {
         when (commandPicker) {
-            "model" -> choosingModel = true
+            "model" -> modelMenu.targetState = true
             "effort" -> choosingEffort = true
             "help" -> showingHelp = true
         }
@@ -123,7 +138,12 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     val list = rememberSaveable(conversation.id, saver = LazyListState.Saver) { LazyListState() }
     val scope = rememberCoroutineScope()
     val copy = copyText()
-    val backdrop = if (settings.glass && Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated) rememberLayerBackdrop() else null
+    val focus = LocalFocusManager.current
+    LaunchedEffect(modelMenu.targetState) { if (modelMenu.targetState) focus.clearFocus() }
+    val backdrop = if ((settings.glass || modelMenuVisible) && Build.VERSION.SDK_INT >= 33 && LocalView.current.isHardwareAccelerated) {
+        rememberLayerBackdrop()
+    } else null
+    val backgroundSemantics = if (modelMenuVisible) Modifier.semantics { hideFromAccessibility() } else Modifier
     val density = LocalDensity.current
     var topHeight by remember { mutableIntStateOf(100) }
     var bottomHeight by remember { mutableIntStateOf(130) }
@@ -134,7 +154,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     LaunchedEffect(messages.size, generation?.text, generation?.reasoning, bottomHeight, following) { if (following && messages.isNotEmpty()) list.scrollToItem(0) }
     val lastAssistant = messages.lastOrNull { it.role == "assistant" && it.replacesId == null }?.id
     Box(Modifier.fillMaxSize().statusBarsPadding().imePadding().clipToBounds()) {
-        Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+        Box(Modifier.fillMaxSize().then(backgroundSemantics).then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
             .background(MaterialTheme.colorScheme.background)) {
             LazyColumn(Modifier.fillMaxSize().testTag("chat-messages"), state = list, reverseLayout = true,
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = with(density) { topHeight.toDp() } + 12.dp,
@@ -183,14 +203,14 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 }
             }
         }
-        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topHeight = it.height }
+        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().then(backgroundSemantics).onSizeChanged { topHeight = it.height }
             .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack, modifier = Modifier.size(48.dp).chrome(backdrop, settings.glass, CircleShape)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回会话列表")
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                TextButton(onClick = { choosingModel = true }, enabled = !busy,
+                TextButton(onClick = { modelMenu.targetState = true }, enabled = !busy,
                     modifier = Modifier.widthIn(max = 360.dp).chrome(backdrop, settings.glass, CircleShape),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
                     ModelIcon(conversation.model, Modifier.size(19.dp))
@@ -212,7 +232,8 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
         }
         AnimatedVisibility(
             visible = !nearLatest && messages.isNotEmpty(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = with(density) { bottomHeight.toDp() } + 8.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).then(backgroundSemantics)
+                .padding(end = 12.dp, bottom = with(density) { bottomHeight.toDp() } + 8.dp),
             enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } +
                 scaleIn(spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.92f, transformOrigin = TransformOrigin(1f, 1f)),
             exit = fadeOut(tween(150)) + slideOutVertically(spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMediumLow)) { it / 3 } +
@@ -223,7 +244,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 scope.launch { list.animateScrollToItem(0); following = true }
             }) { Text("回到最新消息") }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().testTag("chat-composer")
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(backgroundSemantics).testTag("chat-composer")
             .onSizeChanged { bottomHeight = it.height }.navigationBarsPadding().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (draft.text.trimStart().startsWith("/") || draft.attachments.isNotEmpty()) {
@@ -300,6 +321,35 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 }
             }
         }
+        if (modelMenuVisible) {
+            Box(Modifier.matchParentSize().pointerInput(modelMenu) {
+                detectTapGestures { modelMenu.targetState = false }
+            })
+            AnimatedMenuPanel(
+                visibility = modelMenu,
+                origin = TransformOrigin(0.5f, 0f),
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .padding(start = 12.dp, end = 12.dp, top = with(density) { topHeight.toDp() }, bottom = 20.dp)
+                    .width(264.dp).heightIn(max = 376.dp)
+                    .semantics { paneTitle = "站点与模型" },
+                glass = true,
+                backdrop = backdrop,
+            ) {
+                ModelMenu(
+                    stations = settings.providers,
+                    conversation = conversation,
+                    enabled = modelMenu.targetState && !busy,
+                    onSelect = { station, model ->
+                        modelMenu.targetState = false
+                        vm.changeProvider(station, model)
+                    },
+                    onAddStation = {
+                        modelMenu.targetState = false
+                        onSettings()
+                    },
+                )
+            }
+        }
     }
     editingMessage?.let { message ->
         var editedText by remember(message.id) { mutableStateOf(message.text) }
@@ -313,20 +363,6 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 scope.launch { try { vm.editMessage(message.id, editedText) { editingMessage = null }.join() } finally { saving = false } }
             }) { Text("保存") }
         }, dismissButton = { TextButton(enabled = !saving, onClick = { editingMessage = null }) { Text("取消") } })
-    }
-    if (choosingModel) ModalBottomSheet(onDismissRequest = { choosingModel = false }) {
-        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { Text("站点与模型", style = MaterialTheme.typography.headlineSmall) }
-            settings.providers.forEach { station ->
-                item(key = station.id) { Text(station.name, fontWeight = FontWeight.SemiBold) }
-                items((station.models + listOfNotNull(conversation.model.takeIf { station.id == conversation.providerId })).distinct(), key = { "${station.id}:$it" }) { model ->
-                    TextButton(onClick = { vm.changeProvider(station, model); choosingModel = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                        Text(model, Modifier.weight(1f)); if (station.id == conversation.providerId && model == conversation.model) Icon(Icons.Default.Check, "已选择")
-                    }
-                }
-            }
-            if (settings.providers.isEmpty()) item { TextButton(onClick = { choosingModel = false; onSettings() }) { Text("添加站点") } }
-        }
     }
     if (choosingEffort) ModalBottomSheet(onDismissRequest = { choosingEffort = false }) {
         Column(Modifier.navigationBarsPadding().padding(24.dp)) {
@@ -343,6 +379,43 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     if (showingHelp) AlertDialog(onDismissRequest = { showingHelp = false }, title = { Text("会话命令") }, text = {
         Text("/model　打开模型选择\n/model 模型名称　直接切换模型\n/effort　选择推理强度\n/effort high　直接设置强度\n/effort default　跟随站点默认值\n/help　查看帮助\n\n推理强度：${reasoningEfforts.joinToString("、")}。命令不会发送到模型，附件会保留。")
     }, confirmButton = { TextButton(onClick = { showingHelp = false }) { Text("知道了") } })
+}
+
+@Composable
+private fun ModelMenu(
+    stations: List<Provider>,
+    conversation: ConversationEntity,
+    enabled: Boolean,
+    onSelect: (Provider, String) -> Unit,
+    onAddStation: () -> Unit,
+) {
+    LazyColumn(Modifier.fillMaxWidth().selectableGroup(), contentPadding = PaddingValues(vertical = 6.dp)) {
+        stations.forEachIndexed { index, station ->
+            item(key = "station:${station.id}") {
+                Text(station.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() }
+                        .padding(start = 14.dp, end = 14.dp, top = if (index == 0) 5.dp else 10.dp))
+            }
+            val hasCurrentModel = station.id == conversation.providerId
+            val models = (station.models + listOfNotNull(conversation.model.takeIf { hasCurrentModel })).distinct()
+            items(models, key = { "model:${station.id}:$it" }) { model ->
+                val selected = hasCurrentModel && model == conversation.model
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(station, model) })
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ModelIcon(model, Modifier.size(17.dp))
+                    Text(model, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        if (stations.isEmpty()) item {
+            DropdownMenuItem(text = { Text("添加站点") }, onClick = onAddStation, enabled = enabled,
+                leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(18.dp)) })
+        }
+    }
 }
 
 @Composable
@@ -381,43 +454,66 @@ private fun ComposerMenu(
         }
     }
     Popup(position, onDismissRequest, PopupProperties(focusable = true)) {
-        AnimatedVisibility(visibleState = visibility,
-            enter = EnterTransition.None, exit = ExitTransition.None) {
-            val expansion = transition.animateFloat(transitionSpec = {
-                if (targetState == EnterExitState.Visible) spring(dampingRatio = 0.68f, stiffness = 620f)
-                else tween(durationMillis = 210, easing = FastOutSlowInEasing)
-            }, label = "菜单展开") { if (it == EnterExitState.Visible) 1f else 0f }
-            val panelAlpha = transition.animateFloat(transitionSpec = {
-                if (targetState == EnterExitState.Visible) tween(durationMillis = 150, easing = LinearOutSlowInEasing)
-                else tween(durationMillis = 180, delayMillis = 25)
-            }, label = "菜单透明度") { if (it == EnterExitState.Visible) 1f else 0f }
-            val itemReveal = transition.animateFloat(transitionSpec = {
-                if (targetState == EnterExitState.Visible) tween(durationMillis = 155, delayMillis = 55)
-                else tween(durationMillis = 105)
-            }, label = "菜单项显现") { if (it == EnterExitState.Visible) 1f else 0f }
+        AnimatedMenuPanel(
+            visibility = visibility,
+            origin = origin,
+            // Leave room inside the popup window for the spring overshoot.
+            modifier = Modifier.padding(start = startPadding, top = 20.dp, end = 16.dp).width(menuWidth),
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp), content = content)
+        }
+    }
+}
 
-            val cornerRadius = 28.dp + 86.dp * (1f - expansion.value.coerceIn(0f, 1f))
-            Surface(
-                // Leave room inside the popup window for the spring overshoot.
-                modifier = Modifier.padding(start = startPadding, top = 20.dp, end = 16.dp).width(menuWidth).graphicsLayer {
-                    // Draw at full layout size so the popup and its scroll position stay anchored.
-                    val progress = expansion.value.coerceAtLeast(0f)
-                    scaleX = 0.30f + 0.70f * progress
-                    scaleY = 0.13f + 0.87f * progress
-                    alpha = panelAlpha.value
-                    transformOrigin = origin
-                },
-                shape = RoundedCornerShape(cornerRadius),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 10.dp,
-            ) {
-                Column(
-                    Modifier.graphicsLayer { alpha = itemReveal.value }
-                        .blur(7.dp * (1f - itemReveal.value))
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp),
-                    content = content,
-                )
+@Composable
+private fun AnimatedMenuPanel(
+    visibility: MutableTransitionState<Boolean>,
+    origin: TransformOrigin,
+    modifier: Modifier = Modifier,
+    glass: Boolean = false,
+    backdrop: Backdrop? = null,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(visibleState = visibility, modifier = modifier, enter = EnterTransition.None, exit = ExitTransition.None) {
+        val expansion = transition.animateFloat(transitionSpec = {
+            if (targetState == EnterExitState.Visible) spring(dampingRatio = 0.68f, stiffness = 620f)
+            else tween(durationMillis = 210, easing = FastOutSlowInEasing)
+        }, label = "菜单展开") { if (it == EnterExitState.Visible) 1f else 0f }
+        val panelAlpha = transition.animateFloat(transitionSpec = {
+            if (targetState == EnterExitState.Visible) tween(durationMillis = 150, easing = LinearOutSlowInEasing)
+            else tween(durationMillis = 180, delayMillis = 25)
+        }, label = "菜单透明度") { if (it == EnterExitState.Visible) 1f else 0f }
+        val itemReveal = transition.animateFloat(transitionSpec = {
+            if (targetState == EnterExitState.Visible) tween(durationMillis = 155, delayMillis = 55)
+            else tween(durationMillis = 105)
+        }, label = "菜单项显现") { if (it == EnterExitState.Visible) 1f else 0f }
+
+        val baseRadius = if (glass) 22.dp else 28.dp
+        val shape = RoundedCornerShape(baseRadius + 86.dp * (1f - expansion.value.coerceIn(0f, 1f)))
+        val drawGlass = glass && backdrop != null
+        val colors = MaterialTheme.colorScheme
+        Surface(
+            modifier = Modifier.graphicsLayer {
+                val progress = expansion.value.coerceAtLeast(0f)
+                scaleX = 0.30f + 0.70f * progress
+                scaleY = 0.13f + 0.87f * progress
+                alpha = panelAlpha.value
+                transformOrigin = origin
+            },
+            shape = shape,
+            color = when {
+                drawGlass -> Color.Transparent
+                glass -> colors.surface.copy(alpha = 0.96f)
+                else -> colors.surface
+            },
+            contentColor = colors.onSurface,
+            border = if (glass && !drawGlass) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)) else null,
+            shadowElevation = 10.dp,
+        ) {
+            Box(if (drawGlass) Modifier.chrome(backdrop, glass = true, shape = shape) else Modifier) {
+                Box(Modifier.graphicsLayer { alpha = itemReveal.value }.blur(7.dp * (1f - itemReveal.value))) {
+                    content()
+                }
             }
         }
     }
