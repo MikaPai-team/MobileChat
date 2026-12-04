@@ -114,7 +114,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     val modelMenu = remember(conversation.id) { MutableTransitionState(false) }
     val modelMenuVisible = !modelMenu.isIdle || modelMenu.currentState
     BackHandler(enabled = modelMenuVisible) { modelMenu.targetState = false }
-    var choosingEffort by remember { mutableStateOf(false) }
+    var choosingEffort by remember(conversation.id) { mutableStateOf(false) }
     var showingHelp by remember { mutableStateOf(false) }
     var attachMenu by remember(conversation.id) { mutableStateOf(false) }
     var menuAction by remember(conversation.id) { mutableStateOf<(() -> Unit)?>(null) }
@@ -218,8 +218,7 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                     Column(Modifier.weight(1f, fill = false)) {
                         Text(conversation.title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val effort = conversation.reasoningEffort ?: provider?.reasoningEffort
-                        Text(listOfNotNull(conversation.model, effort).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(conversation.model, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(4.dp))
@@ -273,50 +272,68 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
             }
             status?.let { Text(it, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Row(Modifier.fillMaxWidth().chrome(backdrop, settings.glass, RoundedCornerShape(30.dp))
-                .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    IconButton(onClick = { attachMenu = true }, enabled = !busy && !importing && menuAction == null) {
-                        Icon(Icons.Default.Add, "附件与工具")
-                    }
-                    ComposerMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }, onClosed = {
-                        val action = menuAction
-                        menuAction = null
-                        action?.invoke()
-                    }) {
-                        ComposerMenuItem(Icons.Default.PhotoCamera, "相机") { chooseMenuAction { vm.takePhoto { camera.launch(it) } } }
-                        ComposerMenuItem(Icons.Default.Photo, "相片") { chooseMenuAction {
-                            photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        } }
-                        ComposerMenuItem(Icons.Default.AttachFile, "文件") { chooseMenuAction { documents.launch(arrayOf("*/*")) } }
-                        ComposerMenuItem(Icons.Default.Language, "联网搜索", checked = conversation.webSearch) {
-                            chooseMenuAction { vm.changeWebSearch(!conversation.webSearch) }
-                        }
-                        ComposerMenuItem(Icons.Default.Speed, "推理强度") { chooseMenuAction { choosingEffort = true } }
-                    }
-                }
+            Column(Modifier.fillMaxWidth().chrome(backdrop, settings.glass, RoundedCornerShape(30.dp))
+                .padding(top = 4.dp)) {
                 val style = MaterialTheme.typography.bodyLarge
                 BasicTextField(value = draft.text, onValueChange = vm::editText, maxLines = 5,
                     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = "消息" },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).semantics { contentDescription = "消息" },
                     decorationBox = { input ->
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
                             if (draft.text.isEmpty()) Text("输入消息…", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             input()
                         }
                     })
-                if (conversation.webSearch) {
-                    IconButton(onClick = { vm.changeWebSearch(false) }, enabled = !busy) {
-                        Icon(Icons.Default.Language, "关闭联网搜索", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Row(Modifier.fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box {
+                        IconButton(onClick = { attachMenu = true }, enabled = !busy && !importing && menuAction == null) {
+                            Icon(Icons.Default.Add, "附件与工具")
+                        }
+                        ComposerMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }, onClosed = {
+                            val action = menuAction
+                            menuAction = null
+                            action?.invoke()
+                        }) {
+                            ComposerMenuItem(Icons.Default.PhotoCamera, "相机") { chooseMenuAction { vm.takePhoto { camera.launch(it) } } }
+                            ComposerMenuItem(Icons.Default.Photo, "相片") { chooseMenuAction {
+                                photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            } }
+                            ComposerMenuItem(Icons.Default.AttachFile, "文件") { chooseMenuAction { documents.launch(arrayOf("*/*")) } }
+                            ComposerMenuItem(Icons.Default.Language, "联网搜索", checked = conversation.webSearch) {
+                                chooseMenuAction { vm.changeWebSearch(!conversation.webSearch) }
+                            }
+                            ComposerMenuItem(Icons.Default.Speed, "推理强度") { chooseMenuAction { choosingEffort = true } }
+                        }
                     }
-                }
-                if (busy) {
-                    FilledIconButton(onClick = vm::stop, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Stop, "停止") }
-                } else {
-                    FilledIconButton(onClick = vm::send, modifier = Modifier.size(48.dp),
-                        enabled = !importing && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())) {
-                        Icon(Icons.Default.ArrowUpward, "发送")
+                    Spacer(Modifier.weight(1f))
+                    if (conversation.webSearch) {
+                        IconButton(onClick = { vm.changeWebSearch(false) }, enabled = !busy) {
+                            Icon(Icons.Default.Language, "关闭联网搜索", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    ReasoningEffortPicker(
+                        model = conversation.model,
+                        effort = conversation.reasoningEffort,
+                        defaultEffort = provider?.reasoningEffort,
+                        expanded = choosingEffort && !modelMenuVisible,
+                        enabled = !busy,
+                        onOpen = { choosingEffort = true },
+                        onDismiss = { choosingEffort = false },
+                        onChange = { vm.changeEffort(it) },
+                        onChooseModel = {
+                            choosingEffort = false
+                            modelMenu.targetState = true
+                        },
+                    )
+                    if (busy) {
+                        FilledIconButton(onClick = vm::stop, modifier = Modifier.size(48.dp)) { Icon(Icons.Default.Stop, "停止") }
+                    } else {
+                        FilledIconButton(onClick = vm::send, modifier = Modifier.size(48.dp),
+                            enabled = !importing && (draft.text.isNotBlank() || draft.attachments.isNotEmpty())) {
+                            Icon(Icons.Default.ArrowUpward, "发送")
+                        }
                     }
                 }
             }
@@ -363,18 +380,6 @@ fun ChatScreen(vm: ChatViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
                 scope.launch { try { vm.editMessage(message.id, editedText) { editingMessage = null }.join() } finally { saving = false } }
             }) { Text("保存") }
         }, dismissButton = { TextButton(enabled = !saving, onClick = { editingMessage = null }) { Text("取消") } })
-    }
-    if (choosingEffort) ModalBottomSheet(onDismissRequest = { choosingEffort = false }) {
-        Column(Modifier.navigationBarsPadding().padding(24.dp)) {
-            Text("推理强度", style = MaterialTheme.typography.headlineSmall)
-            Text("当前会话：${conversation.reasoningEffort ?: "跟随站点（${provider?.reasoningEffort ?: "不发送"}）"}", Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            (listOf<String?>(null) + reasoningEfforts).forEach { effort ->
-                TextButton(onClick = { vm.changeEffort(effort); choosingEffort = false }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text(effort ?: "跟随站点默认值", Modifier.weight(1f))
-                    if (conversation.reasoningEffort == effort) Icon(Icons.Default.Check, "已选择")
-                }
-            }
-        }
     }
     if (showingHelp) AlertDialog(onDismissRequest = { showingHelp = false }, title = { Text("会话命令") }, text = {
         Text("/model　打开模型选择\n/model 模型名称　直接切换模型\n/effort　选择推理强度\n/effort high　直接设置强度\n/effort default　跟随站点默认值\n/help　查看帮助\n\n推理强度：${reasoningEfforts.joinToString("、")}。命令不会发送到模型，附件会保留。")

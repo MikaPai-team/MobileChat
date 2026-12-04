@@ -137,7 +137,7 @@ cd MobileChat
 - [Coil](https://github.com/coil-kt/coil) — 图片加载
 - [Markwon](https://github.com/noties/Markwon) / [Prism4j](https://github.com/noties/Prism4j) / [JLatexMath](https://github.com/opencollab/jlatexmath) — Markdown、语法高亮与公式渲染
 - [OpenAI Codex](https://github.com/openai/codex) — 可选 HTTP 兼容模式的公开协议参考
-- [Lobe Icons](https://github.com/lobehub/lobe-icons) — Gemini 与 OpenAI 图标，[MIT 许可证](app/src/main/assets/lobe_icons_license.txt)
+- [Lobe Icons](https://github.com/lobehub/lobe-icons) — Gemini、OpenAI 与 DeepSeek 图标，[MIT 许可证](app/src/main/assets/lobe_icons_license.txt)
 - [BiliPai](https://github.com/jay3-yy/BiliPai) — README 结构与展示方式参考
 
 ## 隐私与数据

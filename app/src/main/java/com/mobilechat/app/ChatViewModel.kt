@@ -158,7 +158,7 @@ class ChatViewModel(application: Application, private val saved: SavedStateHandl
         require(!busy.value) { "生成期间不能切换推理强度" }
         require(effort == null || effort in reasoningEfforts) { "无效的推理强度" }
         val id = selectedId.value ?: return@launchAction
-        repository.dao.conversation(id)?.let { repository.dao.saveConversation(it.copy(reasoningEffort = effort)) }
+        repository.dao.setReasoningEffort(id, effort)
     }
     fun changeWebSearch(enabled: Boolean) = launchAction {
         require(!busy.value) { "请先停止生成再切换联网搜索" }

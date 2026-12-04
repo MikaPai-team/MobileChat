@@ -46,6 +46,7 @@ interface ChatDao {
     @Query("UPDATE conversations SET title=:title WHERE id=:id AND title='新对话'")
     suspend fun setGeneratedTitle(id: String, title: String)
     @Query("UPDATE conversations SET updatedAt=:updatedAt WHERE id=:id") suspend fun touchConversation(id: String, updatedAt: Long)
+    @Query("UPDATE conversations SET reasoningEffort=:effort WHERE id=:id") suspend fun setReasoningEffort(id: String, effort: String?)
     @Query("UPDATE conversations SET webSearch=:enabled WHERE id=:id") suspend fun setWebSearch(id: String, enabled: Boolean)
     @Query("DELETE FROM messages WHERE id=:id") suspend fun deleteMessage(id: String)
     @Query("UPDATE messages SET status='interrupted', error='上次生成因进程退出而中断，可重新生成' WHERE status='generating'") suspend fun markInterrupted()
