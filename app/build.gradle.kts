@@ -11,8 +11,8 @@ android {
         applicationId = "com.mobilechat.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.1.15"
+        versionCode = 17
+        versionName = "0.1.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "R8_ENABLED", "false")
     }

@@ -493,15 +493,19 @@ private fun AnimatedMenuPanel(
             else tween(durationMillis = 105)
         }, label = "菜单项显现") { if (it == EnterExitState.Visible) 1f else 0f }
 
-        val baseRadius = if (glass) 16.dp else 28.dp
-        val shape = RoundedCornerShape(baseRadius + 86.dp * (1f - expansion.value.coerceIn(0f, 1f)))
+        // Keep the glass backdrop outline fixed while the panel scales.
+        val extraRadius = if (glass) 0.dp else 86.dp * (1f - expansion.value.coerceIn(0f, 1f))
+        val shape = RoundedCornerShape(28.dp + extraRadius)
         val drawGlass = glass && backdrop != null
         val colors = MaterialTheme.colorScheme
         Surface(
             modifier = Modifier.graphicsLayer {
-                val progress = expansion.value.coerceAtLeast(0f)
-                scaleX = 0.30f + 0.70f * progress
-                scaleY = 0.13f + 0.87f * progress
+                // A parent scale would also transform the live backdrop's sampled coordinates.
+                if (!drawGlass) {
+                    val progress = expansion.value.coerceAtLeast(0f)
+                    scaleX = 0.30f + 0.70f * progress
+                    scaleY = 0.13f + 0.87f * progress
+                }
                 alpha = panelAlpha.value
                 transformOrigin = origin
             },
@@ -513,10 +517,11 @@ private fun AnimatedMenuPanel(
             },
             contentColor = colors.onSurface,
             border = if (glass && !drawGlass) BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f)) else null,
-            shadowElevation = 10.dp,
+            shadowElevation = if (glass) 6.dp else 10.dp,
         ) {
             Box(if (drawGlass) Modifier.chrome(backdrop, glass = true, shape = shape) else Modifier) {
-                Box(Modifier.graphicsLayer { alpha = itemReveal.value }.blur(7.dp * (1f - itemReveal.value))) {
+                val itemEffect = if (glass) Modifier else Modifier.blur(7.dp * (1f - itemReveal.value))
+                Box(Modifier.graphicsLayer { alpha = itemReveal.value }.then(itemEffect)) {
                     content()
                 }
             }

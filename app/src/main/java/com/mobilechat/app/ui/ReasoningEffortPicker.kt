@@ -1,5 +1,8 @@
 package com.mobilechat.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,12 +23,20 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +49,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.mobilechat.app.data.reasoningEfforts
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val effortLabels = mapOf(
@@ -114,13 +127,31 @@ private fun EffortPanel(
     val effectiveEffort = previewEffort ?: defaultEffort
     val label = effortLabels[effectiveEffort] ?: "默认"
     val lastIndex = reasoningEfforts.lastIndex
+    val range = 0f..lastIndex.toFloat()
     val slider = rememberSliderState(
         value = reasoningEfforts.indexOf(effectiveEffort).coerceAtLeast(0).toFloat(),
-        steps = lastIndex - 1,
-        trackRange = 0f..lastIndex.toFloat(),
+        trackRange = range,
     )
+    val scope = rememberCoroutineScope()
+    var settling by remember { mutableStateOf<Job?>(null) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+
+    fun selectEffort(index: Int) {
+        val selection = reasoningEfforts[index]
+        previewEffort = selection
+        settling?.cancel()
+        settling = scope.launch {
+            animate(slider.value, index.toFloat(), animationSpec = tween(160, easing = FastOutSlowInEasing)) { value, _ ->
+                slider.value = value
+            }
+        }
+        if (committedEffort != selection) {
+            committedEffort = selection
+            onChange(selection)
+        }
+    }
 
     Column(Modifier.padding(horizontal = 12.dp, vertical = 3.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -136,6 +167,7 @@ private fun EffortPanel(
             }
             IconButton(
                 onClick = {
+                    settling?.cancel()
                     previewEffort = null
                     committedEffort = null
                     slider.value = reasoningEfforts.indexOf(defaultEffort).coerceAtLeast(0).toFloat()
@@ -150,41 +182,59 @@ private fun EffortPanel(
         Slider(
             state = slider,
             onValueChange = {
+                settling?.cancel()
                 slider.value = it
                 previewEffort = reasoningEfforts[it.roundToInt()]
             },
             onValueChangeFinished = {
-                val selection = reasoningEfforts[slider.value.roundToInt()]
-                previewEffort = selection
-                if (committedEffort != selection) {
-                    committedEffort = selection
-                    onChange(selection)
-                }
+                selectEffort(slider.value.roundToInt())
             },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics {
                 contentDescription = "推理等级"
                 stateDescription = if (previewEffort == null && effectiveEffort != null) "跟随站点，$label" else label
+                progressBarRangeInfo = ProgressBarRangeInfo(reasoningEfforts.indexOf(effectiveEffort).coerceAtLeast(0).toFloat(), range, lastIndex - 1)
+                setProgress { target ->
+                    val index = target.roundToInt().coerceIn(0, lastIndex)
+                    if (!enabled || reasoningEfforts[index] == committedEffort) false
+                    else {
+                        selectEffort(index)
+                        true
+                    }
+                }
+            }.onPreviewKeyEvent { event ->
+                if (!enabled) return@onPreviewKeyEvent false
+                val direction = when (event.key) {
+                    Key.DirectionLeft, Key.NumPadDirectionLeft -> if (rtl) 1 else -1
+                    Key.DirectionRight, Key.NumPadDirectionRight -> if (rtl) -1 else 1
+                    Key.PageUp, Key.NumPadPageUp -> 1
+                    Key.PageDown, Key.NumPadPageDown -> -1
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (event.type == KeyEventType.KeyDown) {
+                    val current = reasoningEfforts.indexOf(previewEffort ?: defaultEffort).coerceAtLeast(0)
+                    selectEffort((current + direction).coerceIn(0, lastIndex))
+                }
+                true
             }.drawBehind {
                 val barHeight = 24.dp.toPx()
                 val radius = barHeight / 2
                 val y = size.height / 2
-                val rtl = layoutDirection == LayoutDirection.Rtl
                 val start = if (rtl) size.width - 15.dp.toPx() else 15.dp.toPx()
                 val end = size.width - start
-                val activeIndex = reasoningEfforts.indexOf(effectiveEffort)
-                fun stopX(index: Int) = start + (end - start) * index / lastIndex
+                val fraction = slider.coercedValueAsFraction
                 drawRoundRect(colors.onSurface.copy(alpha = 0.11f), Offset(0f, y - radius),
                     Size(size.width, barHeight), CornerRadius(radius))
-                if (activeIndex >= 0) {
-                    val fillStart = if (rtl) size.width - radius else radius
-                    val fillEnd = if (activeIndex == lastIndex) size.width - fillStart else stopX(activeIndex)
-                    drawLine(colors.primary, Offset(fillStart, y), Offset(fillEnd, y), barHeight, StrokeCap.Round)
+                if (effectiveEffort != null) {
+                    val fillWidth = barHeight + (size.width - barHeight) * fraction
+                    val fillLeft = if (rtl) size.width - fillWidth else 0f
+                    drawRoundRect(colors.primary, Offset(fillLeft, y - radius), Size(fillWidth, barHeight), CornerRadius(radius))
                 }
                 for (index in reasoningEfforts.indices) {
-                    val active = index <= activeIndex
+                    val tick = index.toFloat() / lastIndex
+                    val active = effectiveEffort != null && tick <= fraction
                     drawCircle(if (active) colors.surface.copy(alpha = 0.48f) else colors.onSurface.copy(alpha = 0.28f),
-                        2.dp.toPx(), Offset(stopX(index), y))
+                        2.dp.toPx(), Offset(start + (end - start) * tick, y))
                 }
             },
             thumb = {
